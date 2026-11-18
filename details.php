@@ -236,6 +236,17 @@ function formatDisplayDate($date)
 $rawProductKey = $_GET['key'] ?? $_GET['product_key'] ?? $_POST['product_key'] ?? '';
 $productKey = is_string($rawProductKey) ? trim($rawProductKey) : '';
 
+// embed=1: shown inside the LM license manager overlay (no page header, no redirects).
+$isEmbed = ($_GET['embed'] ?? '') === '1';
+
+if ($isEmbed && ($productKey === '' || !validateLicense($productKey))) {
+    $message = $productKey === '' ? 'No product key was given.' : 'This product key was not found, or it is disabled or deleted.';
+    echo '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Key Details</title></head>'
+        . '<body style="margin:0;padding:48px 24px;font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:#2b171b;text-align:center">'
+        . '<p style="margin:0;font-size:15px;font-weight:600">' . htmlspecialchars($message, ENT_QUOTES, 'UTF-8') . '</p></body></html>';
+    exit;
+}
+
 if ($productKey === '') {
     header('Location: index.php');
     exit;
@@ -1111,10 +1122,31 @@ $listedFeatures = array_values(array_filter($features, function ($feature) use (
                 animation-duration: 0.01ms !important;
             }
         }
+
+        /* embed=1: inside the LM overlay, which has its own header */
+        body.embed {
+            min-height: 0;
+            padding: 0;
+            background: #fff;
+        }
+
+        body.embed .container {
+            width: 100%;
+        }
+
+        body.embed .card {
+            padding: 22px 24px 24px;
+            border: 0;
+            border-radius: 0;
+            box-shadow: none;
+            backdrop-filter: none;
+            animation: none;
+        }
     </style>
 </head>
-<body>
+<body<?= $isEmbed ? ' class="embed"' : '' ?>>
     <main class="container">
+        <?php if (!$isEmbed): ?>
         <div class="topbar">
             <div class="brand">
                 <img
@@ -1125,6 +1157,7 @@ $listedFeatures = array_values(array_filter($features, function ($feature) use (
             </div>
             <a class="back" href="index.php">← Check another key</a>
         </div>
+        <?php endif; ?>
 
         <section class="card">
             <div class="summary">
