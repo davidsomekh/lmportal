@@ -2,9 +2,12 @@
 // "Ask the customer for a remote session" — opened from the duplicate-activation alert email.
 // GET shows what will be sent and a Send button; only the POST sends. (Mail scanners such as
 // Outlook Safe Links open links in emails, so a GET must never send anything.)
+// Sending also needs a 6-digit code from the authenticator app (the same entry as forms.solidcam.com/licenses/;
+// C:/Global/totp.php: each code works once, 10 wrong codes lock it for 15 minutes). Added 28 Dec 2026.
 // Links are signed with the secret in C:/wamp64/auth/lm_session_secret.php and expire after 14 days.
 
 require_once __DIR__ . '/../LM/dup_alert.php';
+require_once 'C:/Global/totp.php';
 header('Cache-Control: no-store');
 header('X-Robots-Tag: noindex');
 
@@ -19,16 +22,24 @@ $result = null;
 $info   = [];
 $to     = [];
 $sent   = null;
+$codeError = '';
 
 if ($error === '') {
     $info = lm_key_info($key);
     $log  = lm_session_sent_log();
     $sent = $log[$key . '|' . $comp . '|' . (int)$ts] ?? null;
-    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        $result = lm_send_session_request($key, $comp, (int)$ts);
-        $to = $result['to'];
-    } else {
-        $to = $sent ? $sent['to'] : lm_session_recipients($key, (int)$ts);
+    $to   = $sent ? $sent['to'] : lm_session_recipients($key, (int)$ts);
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$sent && $to) {
+        $code = $src['code'] ?? '';
+        $code = is_string($code) ? preg_replace('/\s+/', '', $code) : '';
+        if ($code === '') {
+            $codeError = 'Enter the 6-digit code from your authenticator app.';
+        } elseif (totp_check($code) !== true) {
+            $codeError = 'Not sent: the code is wrong or was already used. Wait for the next code and try again. After 10 wrong codes, wait 15 minutes.';
+        } else {
+            $result = lm_send_session_request($key, $comp, (int)$ts);
+            $to = $result['to'];
+        }
     }
 }
 ?><!DOCTYPE html>
@@ -45,6 +56,7 @@ if ($error === '') {
   .row { margin: 4px 0; } .label { color: #536174; display: inline-block; min-width: 90px; }
   .preview { margin: 18px 0; padding: 14px 16px; background: #f7f9fc; border: 1px solid #dce2ea; border-radius: 6px; font-size: 14px; }
   button { padding: 12px 22px; border: 0; border-radius: 5px; background: #155ca2; color: #fff; font-size: 16px; font-weight: bold; cursor: pointer; }
+  .code { display: block; width: 180px; margin: 6px 0 16px; padding: 10px 12px; border: 1px solid #b9c4d3; border-radius: 5px; font-size: 22px; letter-spacing: 4px; }
   .ok { padding: 14px 16px; background: #e7f5ea; border: 1px solid #9fd3ab; border-radius: 6px; color: #1e5b2c; }
   .bad { padding: 14px 16px; background: #fdecec; border: 1px solid #f0b4b4; border-radius: 6px; color: #8a1f1f; }
   @media (max-width: 600px) { main { margin: 16px; padding: 24px 18px; } }
@@ -80,6 +92,9 @@ if ($error === '') {
       <input type="hidden" name="comp" value="<?= lm_h($comp) ?>">
       <input type="hidden" name="ts" value="<?= lm_h($ts) ?>">
       <input type="hidden" name="sig" value="<?= lm_h($sig) ?>">
+      <?php if ($codeError !== ''): ?><div class="bad" style="margin-bottom:14px"><?= lm_h($codeError) ?></div><?php endif; ?>
+      <label for="code">Code from your authenticator app (SolidCAM Licenses)</label>
+      <input class="code" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required<?= $codeError !== '' ? ' autofocus' : '' ?>>
       <button type="submit">Send to customer</button>
     </form>
     <?php endif; ?>
